@@ -114,12 +114,24 @@ jobs:
           [void](New-Item -ItemType Directory -Path $tools -Force)
           $setup = Join-Path $tools 'innosetup-6.7.4.exe'
           $language = Join-Path $tools 'ChineseSimplified.isl'
-          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
-          Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/Files/Languages/Unofficial/ChineseSimplified.isl' -OutFile $language
-          if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C' -or
-              (Get-FileHash -LiteralPath $language -Algorithm SHA256).Hash -ne '7D544B9BB1D142CFA11F2E5D3CC8ABE2E55F8E066C5124E3772675AA236E1278') {
-            throw 'Inno Setup download checksum mismatch.'
+          function Save-BuildInput {
+            param([string]$Uri, [string]$Path, [string]$ExpectedHash)
+            for ($attempt = 1; $attempt -le 4; $attempt++) {
+              try {
+                Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $Path -TimeoutSec 30
+                if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $ExpectedHash) {
+                  throw "SHA-256 mismatch for $([IO.Path]::GetFileName($Path))."
+                }
+                return
+              } catch {
+                if ($attempt -eq 4) { throw }
+                Write-Warning "Build input download attempt $attempt failed. Retrying."
+                Start-Sleep -Seconds (3 * $attempt)
+              }
+            }
           }
+          Save-BuildInput 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' $setup 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C'
+          Save-BuildInput 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/Files/Languages/Unofficial/ChineseSimplified.isl' $language '7D544B9BB1D142CFA11F2E5D3CC8ABE2E55F8E066C5124E3772675AA236E1278'
           $destination = Join-Path $tools 'compiler'
           $installerArgs = @('/PORTABLE=1', '/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $destination + '"'))
           $process = Start-Process -FilePath $setup -ArgumentList $installerArgs -WindowStyle Hidden -Wait -PassThru
