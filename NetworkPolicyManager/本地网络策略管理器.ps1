@@ -2393,7 +2393,8 @@ $footer.Controls.Add($autoRepairCheck)
 
 $companyOaCheck = [Windows.Forms.CheckBox]::new()
 $companyOaCheck.Text = 'OA 自动选路'
-$companyOaCheck.AutoSize = $true
+$companyOaCheck.AutoEllipsis = $true
+$companyOaCheck.Size = [Drawing.Size]::new(174, 22)
 $companyOaCheck.ForeColor = $script:Theme.Text
 $companyOaCheck.Margin = [Windows.Forms.Padding]::new(0, 3, 16, 0)
 $footer.Controls.Add($companyOaCheck)
@@ -3088,11 +3089,8 @@ $toolTip.SetToolTip($autoRepairCheck, '仅窗口运行且处于管理员模式�
 
 $isAdministrator = Test-IsAdministrator
 $companyOaCheck.Enabled = $isAdministrator
-$modeLabel.Text = if ($isAdministrator) {
-    '管理员模式 · 可应用和撤销网络策略'
-} else {
-    '只读模式 · 可识别、搜索、诊断和备份'
-}
+$modeLabel.Text = if ($isAdministrator) { '管理员模式' } else { '只读模式' }
+$toolTip.SetToolTip($modeLabel, $(if ($isAdministrator) { '可应用和撤销网络策略' } else { '可识别、搜索、诊断和备份' }))
 $modeLabel.ForeColor = if ($isAdministrator) { $script:Theme.Accent } else { $script:Theme.MutedText }
 
 if (-not $isAdministrator) {
