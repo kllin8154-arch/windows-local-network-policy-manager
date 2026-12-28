@@ -1,6 +1,8 @@
 ﻿# 本地网络策略管理器
 
-双击根目录的 `本地网络策略管理器.exe`，在 UAC 窗口选择“是”即可使用。
+从 GitHub Releases 下载 Windows x64 安装包，安装后从开始菜单打开。源码构建和免安装版也可双击 `本地网络策略管理器.exe`。应用网络策略时需要 Windows 管理员权限。 [正式版下载](https://github.com/kllin8154-arch/windows-local-network-policy-manager/releases/latest)
+
+启动时自动检查正式版。底部「检查更新」可立即查询，有新版时下载按钮会打开官方 GitHub 包地址。安装版可运行新版安装包覆盖升级，数据目录保留用户规则、运行状态和日志。
 
 如果是从 GitHub 克隆的源码，请先在仓库根目录运行：
 
@@ -16,12 +18,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\NetworkPolicyManager\
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\NetworkPolicyManager\package-portable.ps1"
 ```
 
-压缩包位于 `dist/`，内含启动程序、管理器脚本、默认规则模板和使用说明。首次启动会生成可编辑的 `network-rules.json`；升级解压不会覆盖已有规则和 `manager-state.json`。详见 `README-免安装.md`。
+压缩包位于 `dist/`，内含启动程序、管理器脚本、默认规则模板和使用说明。首次启动从空规则模板生成 `network-rules.json`。更新时先关闭程序，再在原目录解压新版。 [免安装版说明](README-免安装.md)
 
 程序支持：
 
 - 启动时自动扫描当前 IPv4 网卡、默认路由、特定目标路由和 IPv4 代理绕过项；
-- 首屏用 4 个状态卡展示“规则状态 / 已连接网卡 / 当前默认出口 / 待处理现有策略”；
+- 首屏概览展示规则状态、已连接实体网卡、当前默认出口和待处理现有策略；
 - 对未纳入管理的现有路由进行只读展示，并支持 Ctrl / Shift 多选后批量“导入”或“导入并接管”；
 - 自动识别窗口按“特定路由 / 网卡概览 / 代理绕过”三个视角展示，并可导出完整诊断快照；
 - 主规则列表支持名称、目标地址、网卡、网关和状态搜索，以及按“已应用 / 未应用 / 异常 / 已禁用”过滤；
@@ -35,11 +37,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\NetworkPolicyManager\
 - 支持 15 秒可选自动刷新、已接管自动网关规则的窗口内自动修复、日志折叠和 F5 / Ctrl+F / Ctrl+N / Ctrl+D 快捷键；
 - 只管理精确路由，不修改默认路由、IP、DHCP 或接口跃点。
 
-数据文件：
+安装版的数据目录是 `%LOCALAPPDATA%\LocalNetworkPolicyManager`。免安装版的数据位于解压目录下的 `NetworkPolicyManager` 文件夹。
 
-- `network-rules.json`：用户规则；
-- `manager-state.json`：程序实际应用的路由状态；
-- `network-policy-manager.log`：操作日志。
+- `network-rules.json` 保存用户规则。
+- `manager-state.json` 保存程序实际应用的路由状态。
+- `network-policy-manager.log` 保存操作日志。
 
 旧脚本仍保留作历史备份。开始使用管理器后，不要再交叉运行旧脚本的 `Apply/Rollback`，避免双方状态不一致。
 
@@ -60,7 +62,7 @@ MCP 服务位于 `mcp/`，使用官方 MCP TypeScript SDK，通过 stdio 向 AI 
 
 ## 界面视觉规范
 
-界面采用深色美式复古配色与统一控件规范。后续 UI 修改请先阅读 `UI_STYLE.md`，并复用主脚本内的主题变量与控件样式函数。
+界面采用浅灰背景、白色内容区和蓝色操作按钮。后续 UI 修改请复用主脚本内的主题变量与控件样式。 [界面视觉规范](UI_STYLE.md)
 
 
 ## 常用快捷键
@@ -78,14 +80,36 @@ MCP 服务位于 `mcp/`，使用官方 MCP TypeScript SDK，通过 stdio 向 AI 
 2. 重新打开管理器，点击右上角“适配当前外接网线”。核对弹窗里的本机 IP 与当前网关，点击“是”。
 3. 出现“适配完成”后访问原来的服务器。下一次换线或换 IP，再点同一个按钮即可。
 
-例如本机外接 IP 为 `172.16.23.248/24` 时，当前网关为 `172.16.23.254`。适配功能保留原来的服务器目的地址，把这组规则改为使用当前外接网关；下次换回 `172.16.21.x` 时再次点击，就会使用当时的网关。服务器与本机处于同一网段时使用 Windows 的直连路由。仅迁移本程序已接管、且属于同一外接网卡的精确路由。
-
-手动编辑原有“Xshell / Xftp / XTerminal 离线服务器”规则时：目标填 `172.16.11.0/24`，网卡选“外接主网线”，网关模式选“自动使用该网卡当前默认网关”。`172.16.23.248` 是本机网卡地址，不填进“目标 IPv4 / CIDR”。已有相同目标时直接修改原规则，无需重复新增。
+适配功能保留服务器目的地址，把这组规则改为使用当前外接网关。服务器与本机处于同一网段时，使用 Windows 的直连路由。适配范围是同一外接网卡上由管理器接管的精确路由。
 
 外接主网线在不同 IP 网段间切换后，请打开管理器，选择对应规则并点击“应用”；需要查看最新状态时点击刷新或按 F5。底部“15 秒自动刷新”和“网关变化时自动修复”默认均关闭，只有你主动勾选后才会在窗口运行期间执行。没有默认网关时，仅当备用网关与该网卡当前 IPv4 地址同网段才使用备用值。不会切换 Windows 默认路由或网卡 IP。
 
-如需管理器关闭后也自动修复，可由管理员运行 `auto-route-task.ps1 -Action Install`。这会把限定网卡与 `172.16.11.0/24` 的独立检查脚本安装到 `Program Files\LocalNetworkPolicyManager`，注册只在当前用户登录期间运行的计划任务 `LocalNetworkPolicy-AutoRoute`，每分钟检查一次。仅在当前网关为已确认的 `172.16.21.254` 或 `172.16.23.254` 且精确路由过期时修改该路由；其他网段、网卡 IP 和默认路由均不修改。用 `-Action Status` 查看状态，用 `-Action Remove` 移除后台任务（不撤销当前路由）。后台日志在 `ProgramData\LocalNetworkPolicyManager\auto-route.log`。
+## 本机站点配置
 
+在数据目录创建 `network-site.json`，可启用目标的公司 VPN 切换和 OA 自动选路。只填写需要的配置段，示例使用文档专用地址，使用前替换为现场值。
+
+```json
+{
+  "VpnSwitch": {
+    "Destination": "203.0.113.22/32",
+    "RoutePrefix": "203.0.113.0/24",
+    "AdapterDescription": "VPN 网卡的设备描述"
+  },
+  "Oa": {
+    "Address": "192.0.2.80",
+    "Port": 8080,
+    "AdapterName": "外接主网线",
+    "Subnet": "198.51.100.0/24",
+    "Gateway": "198.51.100.1",
+    "ProbeAddress": "198.51.100.20",
+    "ProbePort": 80,
+    "ProbePath": "/health",
+    "ProbeResponsePattern": "site-ready"
+  }
+}
+```
+
+VPN 切换需已有对应目标的管理器规则。OA 自动选路在窗口运行期间每 15 秒检查一次。仅当指定有线网卡位于配置子网、使用对应网关、且通过站点与 OA 探测时，才应用 OA 临时有线路由。换线或检查失败后由 Windows 选择现有出口。
 
 ## 只读验证
 

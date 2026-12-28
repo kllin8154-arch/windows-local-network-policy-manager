@@ -1,18 +1,18 @@
 # 本地双网策略
 
-## 推荐入口：可视化管理器
+## 安装和更新
 
-现在优先使用桌面的 **“本地网络策略管理器”** 快捷方式，或双击本目录的
-`本地网络策略管理器.exe`。程序启动时会自动识别当前 Windows 网络策略，包括网卡、默认路由、特定目标路由和可处理的 IPv4 代理绕过项；用户确认后再决定是否导入或接管已有策略。程序也可新增、修改、删除、应用、撤销和测试 IPv4/CIDR
-分流规则，并按网卡硬件 GUID 自动适应会变化的接口编号。
+在 Windows 10/11 x64 上，从发布页下载 `LocalNetworkPolicyManager-Setup-*-win-x64.exe`，运行安装程序后从开始菜单打开。也可以下载免安装 ZIP，解压到可写目录使用。 [GitHub Releases](https://github.com/kllin8154-arch/windows-local-network-policy-manager/releases/latest)
+
+程序启动时自动检查正式版本，也可在窗口底部手动「检查更新」。发现新版后点击「下载」，浏览器会打开 GitHub 上对应的安装包或免安装包。安装版在原安装位置更新，用户规则和运行数据保存在当前用户的 `%LOCALAPPDATA%\LocalNetworkPolicyManager`。免安装版通过解压新版 ZIP 更新。 [免安装版说明](NetworkPolicyManager/README-免安装.md)
+
+## 从源码构建
 
 从 GitHub 克隆源码后，先在 PowerShell 中运行
 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\NetworkPolicyManager\build.ps1"`，
 即可在根目录生成 `本地网络策略管理器.exe`。编译产物和本机运行状态不纳入版本控制。
 
-需要免安装包时，在仓库根目录运行
-`powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\NetworkPolicyManager\package-portable.ps1"`。
-生成的 ZIP 位于 `dist`，解压使用与升级说明见 `NetworkPolicyManager/README-免安装.md`。
+在仓库根目录运行 `NetworkPolicyManager\package-portable.ps1` 生成免安装 ZIP。安装 Inno Setup 后可运行 `NetworkPolicyManager\package-installer.ps1` 生成安装包。产物位于 `dist`，版本由 `NetworkPolicyManager\version.txt` 提供。
 
 管理器只维护精确路由和选定的系统代理绕过，不修改默认路由、IP、DHCP 或网卡跃点。
 详细说明见 `NetworkPolicyManager/README.md`。

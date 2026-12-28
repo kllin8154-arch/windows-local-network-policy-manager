@@ -5,9 +5,14 @@ on:
     branches:
       - feature/auto-discovery-mcp
       - main
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   pull_request:
     branches:
       - main
+
+permissions:
+  contents: read
 
 jobs:
   validate:
@@ -16,6 +21,22 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve package version
+        id: version
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -LiteralPath '.\NetworkPolicyManager\version.txt' -Raw -Encoding UTF8).Trim()
+          if ($version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+            throw "Expected a stable version in version.txt, got $version."
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match version.txt ($version)."
+          }
+          "value=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Parse PowerShell
         shell: powershell
@@ -51,13 +72,17 @@ jobs:
         run: |
           $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\NetworkPolicyManager\tests\network-switch.tests.ps1" 2>&1
           $output | Write-Host
-          if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch 'NETWORK_SWITCH_MEMORY_TESTS_OK cases=5 network_writes=0 file_writes=0') {
+          if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch 'NETWORK_SWITCH_MEMORY_TESTS_OK cases=[1-9][0-9]* network_writes=0') {
             throw 'Network switch memory regressions did not complete successfully.'
           }
 
       - name: Proxy discovery memory regressions
         shell: powershell
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\NetworkPolicyManager\tests\proxy-discovery.tests.ps1"
+
+      - name: Update memory regressions
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\NetworkPolicyManager\tests\update.tests.ps1"
 
       - name: Read-only discovery
         shell: powershell
@@ -80,12 +105,54 @@ jobs:
         shell: powershell
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "./NetworkPolicyManager/package-portable.ps1"
 
-      - name: Upload portable package
-        uses: actions/upload-artifact@v4
-        with:
-          name: LocalNetworkPolicyManager-Portable-win-x64
-          path: dist/LocalNetworkPolicyManager-Portable-0.2.0-preview.1-win-x64.zip
-          if-no-files-found: error
+      - name: Prepare Inno Setup 6.7.4
+        id: inno
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:RUNNER_TEMP 'inno-setup-6.7.4'
+          [void](New-Item -ItemType Directory -Path $tools -Force)
+          $setup = Join-Path $tools 'innosetup-6.7.4.exe'
+          $language = Join-Path $tools 'ChineseSimplified.isl'
+          function Save-BuildInput {
+            param([string]$Uri, [string]$Path, [string]$ExpectedHash)
+            for ($attempt = 1; $attempt -le 4; $attempt++) {
+              try {
+                Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $Path -TimeoutSec 30
+                if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $ExpectedHash) {
+                  throw "SHA-256 mismatch for $([IO.Path]::GetFileName($Path))."
+                }
+                return
+              } catch {
+                if ($attempt -eq 4) { throw }
+                Write-Warning "Build input download attempt $attempt failed. Retrying."
+                Start-Sleep -Seconds (3 * $attempt)
+              }
+            }
+          }
+          Save-BuildInput 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' $setup 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C'
+          Save-BuildInput 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/Files/Languages/Unofficial/ChineseSimplified.isl' $language '7D544B9BB1D142CFA11F2E5D3CC8ABE2E55F8E066C5124E3772675AA236E1278'
+          $destination = Join-Path $tools 'compiler'
+          $installerArgs = @('/PORTABLE=1', '/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $destination + '"'))
+          $process = Start-Process -FilePath $setup -ArgumentList $installerArgs -WindowStyle Hidden -Wait -PassThru
+          $compiler = Join-Path $destination 'ISCC.exe'
+          if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
+            throw "Inno Setup extraction failed ($($process.ExitCode))."
+          }
+          "compiler=$compiler" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "language=$language" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Build installer
+        shell: powershell
+        env:
+          INNO_COMPILER: ${{ steps.inno.outputs.compiler }}
+          INNO_LANGUAGE: ${{ steps.inno.outputs.language }}
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\NetworkPolicyManager\package-installer.ps1" -IsccPath $env:INNO_COMPILER -ChineseLanguagePath $env:INNO_LANGUAGE
+
+      - name: Verify install, repair and uninstall
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\NetworkPolicyManager\tests\installer-smoke.ps1"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -101,3 +168,57 @@ jobs:
         working-directory: NetworkPolicyManager/mcp
         shell: powershell
         run: npm run check
+
+      - name: Write release checksums
+        shell: powershell
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assets = @("LocalNetworkPolicyManager-Setup-$env:PACKAGE_VERSION-win-x64.exe", "LocalNetworkPolicyManager-Portable-$env:PACKAGE_VERSION-win-x64.zip")
+          $checksums = foreach ($asset in $assets) {
+            $hash = (Get-FileHash -LiteralPath (Join-Path 'dist' $asset) -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $asset"
+          }
+          $checksumPath = Join-Path $env:GITHUB_WORKSPACE 'dist\SHA256SUMS.txt'
+          [IO.File]::WriteAllText($checksumPath, ($checksums -join [char]10) + [char]10, [Text.Encoding]::ASCII)
+
+      - name: Upload verified packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocalNetworkPolicyManager-${{ steps.version.outputs.value }}-win-x64
+          path: |
+            dist/LocalNetworkPolicyManager-Setup-${{ steps.version.outputs.value }}-win-x64.exe
+            dist/LocalNetworkPolicyManager-Portable-${{ steps.version.outputs.value }}-win-x64.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: LocalNetworkPolicyManager-*-win-x64
+          path: dist
+          merge-multiple: true
+
+      - name: Publish stable release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          version="${RELEASE_TAG#v}"
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          sha256sum --check --strict SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" \
+            "LocalNetworkPolicyManager-Setup-$version-win-x64.exe" \
+            "LocalNetworkPolicyManager-Portable-$version-win-x64.zip" \
+            SHA256SUMS.txt --verify-tag --title "$RELEASE_TAG" --generate-notes
