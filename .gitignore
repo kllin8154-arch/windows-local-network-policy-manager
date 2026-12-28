@@ -16,6 +16,8 @@ Thumbs.db
 *状态.json
 .network-policy-state.json
 NetworkPolicyManager/manager-state.json
+NetworkPolicyManager/network-rules.json
+NetworkPolicyManager/network-site.json
 NetworkPolicyManager/ui-smoke-test.png
 NetworkPolicyManager/backups/
 
